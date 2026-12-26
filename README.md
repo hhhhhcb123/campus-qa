@@ -9,15 +9,15 @@
 | 项 | 现状 |
 |---|---|
 | 语料 | **7 份**官方公开文件 / 通知 → **96** 个文本块（chunk） |
-| 检索 | **BM25 基线**（中文单字 + 二元组，纯 Python） |
+| 检索 | **BM25 基线**（中文单字 + 二元组，纯 Python）+ **dense**（BGE-small-zh，fastembed 本地）+ **hybrid（RRF）** |
 | 生成 | DeepSeek（OpenAI 兼容 `/chat/completions`） |
-| 评测集 | **24 题**（19 题可回答 + 5 题应回答“资料中未提及”） |
-| 检索基线 | **Hit@1 = 73.7%　Hit@3 = 94.7%　Hit@5 = 100%** |
+| 评测集 | **24 题**（19 题可回答 + 5 题应回答“资料中未提及”）+ **同义改写 14 题** |
+| 检索基线 | **Hit@1 = 73.7%　Hit@3 = 94.7%　Hit@5 = 100%**（BM25，原题集） |
 | 生成基线 | `deepseek-chat`：**19/19** 可回答题人工核对正确；**5/5** 不可回答题正确说“资料中未提及” |
 | 界面 | Streamlit 单页（`app.py`） |
 
 > ✅ `.env` 已配置 `DEEPSEEK_API_KEY`（已加入 .gitignore，不提交）。
-> ⚠️ 当前检索是 **BM25 基线**，还没接 dense embedding（下一步对比）。
+> 📌 2026-12-26：接入本地向量检索并做了对比实验（见下方“检索对比实验”）。
 
 ---
 
@@ -56,12 +56,15 @@ campus-qa/
 │  ├─ config.py                路径 + .env 读取
 │  ├─ ingest.py                PDF/HTML → 文本 → 切块（chunks.json）
 │  ├─ retrieval.py             BM25 检索（tokenize / BM25Index）
+│  ├─ dense.py                 本地向量检索（fastembed + BAAI/bge-small-zh-v1.5）
+│  ├─ compare_retrieval.py     BM25 / dense / hybrid(RRF) 对比实验
 │  ├─ rag.py                   拼 prompt + 调 DeepSeek
 │  └─ evaluate.py              Hit@1/3/5 检索评测
 ├─ data/
 │  ├─ raw/                     7 份原文 + sources.csv（来源/日期/URL）
 │  ├─ processed/chunks.json    96 个 chunk（带 source/page）
 │  ├─ eval/eval_template.csv   24 题评测集（问题/标准答案/证据关键词）
+│  ├─ eval/eval_paraphrase.csv 同义改写 14 题（测自然问法）
 │  └─ archive/                 旧版《转专业管理办法（2024）》——已移出语料，勿用
 ├─ docs/
 │  └─ plan.md                  3 周计划、待办、下一步
@@ -115,10 +118,44 @@ Hit@5: 19/19 = 100.0%
 
 ---
 
+## 检索对比实验（2026-12-26）
+
+**三种检索（同一批 96 个 chunk）**：
+
+- **BM25**：中文单字 + 二元组
+- **Dense**：fastembed + `BAAI/bge-small-zh-v1.5`（512 维，本地 ONNX，query 加 BGE 中文指令前缀）
+- **Hybrid**：RRF（k=60）融合两者的 top-10
+
+| 题集 | 方式 | Hit@1 | Hit@3 | Hit@5 |
+|---|---|---|---:|---:|
+| 原 19 题（贴近原文措辞） | BM25 | 14/19 73.7% | 18/19 94.7% | 19/19 100% |
+| | dense | 9/19 47.4% | 12/19 63.2% | 14/19 73.7% |
+| | hybrid | 11/19 57.9% | 15/19 78.9% | 18/19 94.7% |
+| 同义改写 14 题（更自然的问法） | BM25 | 10/14 71.4% | 11/14 78.6% | 12/14 85.7% |
+| | dense | 7/14 50.0% | 11/14 78.6% | 11/14 78.6% |
+| | hybrid | 9/14 64.3% | 13/14 92.9% | 13/14 92.9% |
+
+**结论**：
+
+- 贴近原文的 19 题上，**BM25 最好**（题目抄了原文的词，词面匹配占优）。
+- 换成**同义改写**的 14 题后，**hybrid 的 Hit@3/5 最高（13/14）**，比 BM25 多找回 2 题——向量检索的价值开始显现。
+- dense 单独用在这批**又短又具体的规则条文**上还不强（数字、条款编号类，词面匹配更可靠）。
+- **下一步**：上更大的 embedding（BGE-M3）、加 rerank 或调融合权重；评测题再扩到 60~100 题。
+
+**复现**：
+
+```powershell
+.\.venv\Scripts\python.exe -m src.compare_retrieval
+.\.venv\Scripts\python.exe -m src.compare_retrieval --csv data\eval\eval_paraphrase.csv
+```
+
+---
+
 ## 已知问题 / 下一步
 
 - [x] 在 `.env` 填 `DEEPSEEK_API_KEY`，跑 `python -m src.evaluate --llm`，人工核对答案
-- [ ] 加 **dense embedding**（BGE-M3）→ 与 BM25 对比 Hit@k（预期能提升同义表述的召回）
+- [x] 加 **dense embedding**（BAAI/bge-small-zh-v1.5）→ 与 BM25 对比 Hit@k（见上）
+- [ ] 试更大的 embedding（BGE-M3）/ rerank，调 RRF 融合权重
 - [ ] 把评测集从 24 题扩到 **60~100 题**
 - [ ] 处理“时效性”：旧通知要提示“以最新为准”
 - [ ] 研究生奖学金文档可能不适合本科语料 → 考虑移出

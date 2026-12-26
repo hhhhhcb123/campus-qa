@@ -1,0 +1,4 @@
+n=14
+bm25 Hit@1=10/14 Hit@3=11/14 Hit@5=12/14
+dense Hit@1=7/14 Hit@3=11/14 Hit@5=11/14
+hybrid Hit@1=9/14 Hit@3=13/14 Hit@5=13/14

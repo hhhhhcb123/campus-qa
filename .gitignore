@@ -3,3 +3,6 @@
 __pycache__/
 *.pyc
 data/eval/results_*.csv
+fastembed_cache/
+.hf-cache/
+data/processed/dense_*.npy

@@ -43,13 +43,35 @@ def call_llm(messages: list[dict], temperature: float = 0.2) -> str:
 
 
 class RAG:
-    def __init__(self, top_k: int = 5):
+    def __init__(self, top_k: int = 5, mode: str = "bm25"):
+        """mode: bm25（关键词）| dense（BGE 向量）| hybrid（RRF 混合）"""
         self.chunks = load_chunks()
         self.index = build_index(self.chunks)
         self.top_k = top_k
+        self.mode = mode
+        self._dense = None
+
+    def _dense_index(self):
+        if self._dense is None:
+            from .dense import DenseIndex
+
+            self._dense = DenseIndex(self.chunks)
+        return self._dense
 
     def retrieve(self, question: str, k: int | None = None) -> list[tuple[float, dict]]:
-        return self.index.search(question, k or self.top_k)
+        k = k or self.top_k
+        if self.mode == "dense":
+            return self._dense_index().search(question, k)
+        if self.mode == "hybrid":
+            from .compare_retrieval import RRF_K
+
+            rr: dict[str, float] = {}
+            for hits in (self.index.search(question, max(k, 10)), self._dense_index().search(question, max(k, 10))):
+                for rank, (_, c) in enumerate(hits, 1):
+                    rr[c["id"]] = rr.get(c["id"], 0.0) + 1.0 / (RRF_K + rank)
+            byid = {c["id"]: c for c in self.chunks}
+            return [(score, byid[i]) for i, score in sorted(rr.items(), key=lambda kv: -kv[1])][:k]
+        return self.index.search(question, k)
 
     def build_messages(self, question: str, k: int | None = None):
         hits = self.retrieve(question, k)

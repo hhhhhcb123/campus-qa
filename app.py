@@ -26,12 +26,21 @@ st.caption("语料来自延安大学官网公开文件；回答仅供参考，�
 
 
 @st.cache_resource
-def get_rag():
-    return RAG(top_k=5)
+def get_rag(mode: str):
+    return RAG(top_k=5, mode=mode)
 
+
+with st.sidebar:
+    st.markdown("### 检索方式")
+    mode = st.radio(
+        "选一种检索方式",
+        ["bm25", "dense", "hybrid"],
+        format_func=lambda m: {"bm25": "BM25（关键词）", "dense": "向量（BGE-small-zh）", "hybrid": "混合（RRF）"}[m],
+        label_visibility="collapsed",
+    )
 
 try:
-    rag = get_rag()
+    rag = get_rag(mode)
 except Exception as e:  # 还没 ingest
     st.error(f"加载失败：{e}\n\n先运行 `python -m src.ingest`。")
     st.stop()
@@ -58,5 +67,5 @@ if go and q.strip():
         st.markdown("### 检索到的片段（Top-5）")
         for i, (score, d) in enumerate(hits, 1):
             meta = d["source"] + (f" · 第 {d['page']} 页" if d.get("page") else "")
-            with st.expander(f"[{i}] {meta} · 相关度 {score:.1f}"):
+            with st.expander(f"[{i}] {meta} · 相关度 {score:.3f}"):
                 st.write(d["text"])
